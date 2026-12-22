@@ -326,6 +326,24 @@ mod tests {
         assert_eq!(refused, 6);
     }
 
+    #[test]
+    fn profiles_are_left_out_in_their_newer_places_too() {
+        let home = TestDir::new();
+        for profile in [
+            ".config/mozilla",
+            ".config/thunderbird",
+            ".config/librewolf",
+            ".zen",
+            ".config/zen",
+            ".config/microsoft-edge",
+        ] {
+            home.dir(profile);
+        }
+        let (found, refused) = candidates(home.path(), &rules(&home), &Mounts::default());
+        assert!(found.is_empty(), "{:?}", labels(&home, &found));
+        assert_eq!(refused, 6);
+    }
+
     fn installed(names: &[&str]) -> Vec<Info> {
         names
             .iter()

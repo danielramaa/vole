@@ -132,6 +132,20 @@ impl Screen {
         }
     }
 
+    /// A screen removing home Items, and the flag that stops it.
+    #[cfg(test)]
+    pub fn removing() -> (Self, Arc<AtomicBool>) {
+        let stop = Arc::new(AtomicBool::new(false));
+        let mut screen = Self::with_plan(Plan::default());
+        screen.state = State::RemovingHome {
+            plan: Plan::default(),
+            receiver: mpsc::channel().1,
+            stop: Arc::clone(&stop),
+            now: String::new(),
+        };
+        (screen, stop)
+    }
+
     #[cfg(test)]
     pub fn is_removing(&self) -> bool {
         matches!(self.state, State::Removing(_))
@@ -230,10 +244,7 @@ impl ModuleScreen for Screen {
             key.code,
             KeyCode::Char('n' | 'q' | 'h') | KeyCode::Esc | KeyCode::Left
         );
-        if let State::RemovingHome { stop, .. } = &self.state
-            && key.code == KeyCode::Esc
-        {
-            stop.store(true, Ordering::Relaxed);
+        if key.code == KeyCode::Esc && self.stop() {
             return Action::Used;
         }
         let state = std::mem::replace(&mut self.state, State::NotStarted);
@@ -340,6 +351,14 @@ impl ModuleScreen for Screen {
             | State::RemovingHome { .. }
             | State::RootPending { .. } => false,
         }
+    }
+
+    fn stop(&self) -> bool {
+        let State::RemovingHome { stop, .. } = &self.state else {
+            return false;
+        };
+        stop.store(true, Ordering::Relaxed);
+        true
     }
 
     /// Runs the confirmed root commands; `run_root` runs them with the TUI paused. Fails when

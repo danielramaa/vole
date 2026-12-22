@@ -59,6 +59,9 @@ pub trait ModuleScreen {
     fn hint(&self) -> &'static str;
     /// Whether the keys that leave a module (q, Esc, h, ←) leave it now.
     fn can_leave(&self) -> bool;
+    /// Stops removing once the current Item is done, as Esc does. False when nothing is being
+    /// removed.
+    fn stop(&self) -> bool;
     /// Runs the waiting root commands; `run_root` runs them with the TUI paused.
     fn run_root(&mut self, run_root: &mut RunRoot) -> io::Result<()>;
 }
@@ -102,6 +105,8 @@ pub struct App {
     analyze: Option<analyze::Screen>,
     /// The `status` screen once `status` has been opened, kept like `clean`'s, with its graphs.
     status: Option<status::Screen>,
+    /// Whether the last key was Ctrl+C; pressed again, it quits even while Items are removed.
+    interrupted: bool,
     quit: bool,
 }
 
@@ -118,6 +123,7 @@ impl App {
             restore: None,
             analyze: None,
             status: None,
+            interrupted: false,
             quit: false,
         };
         app.open(module);
@@ -195,9 +201,17 @@ impl App {
 
     fn on_key(&mut self, key: KeyEvent) {
         if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
-            self.quit = true;
+            // Quitting in the middle of an Item would leave what is gone of it out of the
+            // Operation Log, so the first Ctrl+C lets it finish. The second doesn't wait.
+            let stopping = self
+                .module
+                .and_then(|module| self.screen(module))
+                .is_some_and(|screen| screen.stop());
+            self.quit = self.interrupted || !stopping;
+            self.interrupted = true;
             return;
         }
+        self.interrupted = false;
         match self.module {
             None => self.on_menu_key(key),
             Some(module) => {
@@ -291,9 +305,14 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::Ordering;
 
     fn press(app: &mut App, code: KeyCode) {
         app.on_key(KeyEvent::from(code));
+    }
+
+    fn press_ctrl_c(app: &mut App) {
+        app.on_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
     }
 
     #[test]
@@ -389,6 +408,33 @@ mod tests {
             assert!(!app.quit, "{code:?}");
         }
         assert!(!footer(&mut app).contains("q quit"));
+        // The removal only starts on the next tick, so there is no Item to wait for yet.
+        press_ctrl_c(&mut app);
+        assert!(app.quit);
+    }
+
+    #[test]
+    fn ctrl_c_quits_at_once_when_nothing_is_being_removed() {
+        for module in Module::all().iter().copied().map(Some).chain([None]) {
+            let mut app = App::new(module, Config::default());
+            press_ctrl_c(&mut app);
+            assert!(app.quit, "{module:?}");
+        }
+    }
+
+    #[test]
+    fn ctrl_c_lets_the_current_item_finish_and_quits_when_pressed_again() {
+        let (screen, stop) = clean::Screen::removing();
+        let mut app = App::new(Some(Module::Clean), Config::default());
+        app.clean = Some(screen);
+        press_ctrl_c(&mut app);
+        assert!(!app.quit && stop.load(Ordering::Relaxed));
+        // Only two in a row quit.
+        press(&mut app, KeyCode::Down);
+        press_ctrl_c(&mut app);
+        assert!(!app.quit);
+        press_ctrl_c(&mut app);
+        assert!(app.quit);
     }
 
     #[test]

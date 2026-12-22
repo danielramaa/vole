@@ -272,10 +272,7 @@ impl ModuleScreen for Screen {
             key.code,
             KeyCode::Char('n' | 'q' | 'h') | KeyCode::Esc | KeyCode::Left
         );
-        if let State::RemovingHome { stop, .. } = &self.state
-            && key.code == KeyCode::Esc
-        {
-            stop.store(true, Ordering::Relaxed);
+        if key.code == KeyCode::Esc && self.stop() {
             return Action::Used;
         }
         let state = std::mem::replace(&mut self.state, State::NotStarted);
@@ -391,6 +388,14 @@ impl ModuleScreen for Screen {
             | State::RemovingHome { .. }
             | State::RootPending { .. } => false,
         }
+    }
+
+    fn stop(&self) -> bool {
+        let State::RemovingHome { stop, .. } = &self.state else {
+            return false;
+        };
+        stop.store(true, Ordering::Relaxed);
+        true
     }
 
     /// Removes the confirmed packages; `run_root` runs `sudo pacman -Rns` with the TUI paused.

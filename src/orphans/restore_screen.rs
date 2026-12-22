@@ -189,6 +189,11 @@ impl ModuleScreen for Screen {
         }
     }
 
+    /// Putting back runs within one key press, so no other key can interrupt it.
+    fn stop(&self) -> bool {
+        false
+    }
+
     fn run_root(&mut self, _: &mut RunRoot) -> io::Result<()> {
         Ok(())
     }

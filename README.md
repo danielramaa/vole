@@ -152,7 +152,7 @@ vole --help
 | `↑` `↓` / `k` `j` | Move |
 | `Enter` / `→` / `l` | Open |
 | `q` / `Esc` / `←` / `h` | Back to the menu, or quit if the module was opened directly |
-| `Ctrl+C` | Quit |
+| `Ctrl+C` | Quit. While vole is removing something, it stops after the current Item instead, like `Esc`, and quits when pressed again. |
 
 In `clean`:
 

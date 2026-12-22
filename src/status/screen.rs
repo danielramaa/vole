@@ -431,6 +431,10 @@ impl ModuleScreen for Screen {
         true
     }
 
+    fn stop(&self) -> bool {
+        false
+    }
+
     fn run_root(&mut self, _: &mut RunRoot) -> io::Result<()> {
         Ok(())
     }

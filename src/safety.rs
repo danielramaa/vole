@@ -63,10 +63,16 @@ const SEALED_ELSEWHERE: &[(&str, &str)] = &[
 /// profiles, and project folders. The user extends this with `protected_paths` in the config.
 const PROTECTED: &[&str] = &[
     ".mozilla",
+    ".config/mozilla",
     ".thunderbird",
+    ".config/thunderbird",
     ".librewolf",
+    ".config/librewolf",
+    ".zen",
+    ".config/zen",
     ".config/google-chrome",
     ".config/chromium",
+    ".config/microsoft-edge",
     ".config/BraveSoftware",
     ".config/vivaldi",
     ".config/opera",

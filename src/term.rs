@@ -24,7 +24,7 @@ pub fn as_root(program: &str) -> Command {
     command
 }
 
-/// Runs root commands, all under one pause of the TUI.
+/// Runs root commands until one fails, all under one pause of the TUI.
 pub type RunRoot<'a> = dyn FnMut(&mut [Command]) -> Ran + 'a;
 
 /// What happened while the TUI was paused.
@@ -53,8 +53,8 @@ impl Ran {
     }
 }
 
-/// Pauses the TUI, runs `commands` one after another in the normal terminal (so `sudo` can ask
-/// for the password itself), then brings the TUI back.
+/// Pauses the TUI, runs `commands` in the normal terminal (so `sudo` can ask for the password
+/// itself) until one fails, then brings the TUI back.
 ///
 /// The TUI is always brought back, even when pausing or a command fails, and the statuses are
 /// kept even when bringing it back fails.
@@ -65,13 +65,7 @@ pub fn run_external(terminal: &mut DefaultTerminal, commands: &mut [Command]) ->
     let statuses: Vec<io::Result<ExitStatus>> = match &paused {
         Ok(()) => {
             discard_typeahead();
-            commands
-                .iter_mut()
-                .map(|command| {
-                    println!("vole: running {}", describe(command));
-                    command.status()
-                })
-                .collect()
+            run_until_one_fails(commands)
         }
         Err(_) => Vec::new(),
     };
@@ -95,6 +89,22 @@ pub fn run_external(terminal: &mut DefaultTerminal, commands: &mut [Command]) ->
         statuses,
         terminal: paused.and(resumed),
     }
+}
+
+/// Runs `commands` one after another, and none after one that failed. One stopped with Ctrl+C
+/// counts as failed: the user meant to stop, not to go on with the next.
+fn run_until_one_fails(commands: &mut [Command]) -> Vec<io::Result<ExitStatus>> {
+    let mut statuses = Vec::new();
+    for command in commands {
+        println!("vole: running {}", describe(command));
+        let status = command.status();
+        let succeeded = status.as_ref().is_ok_and(ExitStatus::success);
+        statuses.push(status);
+        if !succeeded {
+            break;
+        }
+    }
+    statuses
 }
 
 /// How long after the TUI pauses a key can't yet be a reaction to it.
@@ -186,6 +196,18 @@ mod tests {
             not_paused.error(0, "a").unwrap(),
             "a did not run: the terminal could not be paused: no tty"
         );
+    }
+
+    #[test]
+    fn nothing_runs_after_a_command_that_failed_or_was_cancelled() {
+        for stops in ["exit 1", "kill -INT $$"] {
+            let mut commands = ["exit 0", stops, "exit 0"].map(|script| {
+                let mut command = Command::new("sh");
+                command.args(["-c", script]);
+                command
+            });
+            assert_eq!(run_until_one_fails(&mut commands).len(), 2, "{stops}");
+        }
     }
 
     #[test]

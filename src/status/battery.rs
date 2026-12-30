@@ -58,13 +58,21 @@ fn read(supply: &Path) -> Option<Battery> {
         Some("Not charging") => State::NotCharging,
         _ => State::Unknown,
     };
+    // The status tells us the direction; only the magnitude matters for time.
+    let draw = |name: &str| {
+        field(name)?
+            .trim()
+            .parse::<i64>()
+            .ok()
+            .map(i64::unsigned_abs)
+    };
     // In µWh and µW, or µAh and µA, as the battery counts.
     let (now, full, draw) = match number("energy_now") {
-        Some(now) => (Some(now), number("energy_full"), number("power_now")),
+        Some(now) => (Some(now), number("energy_full"), draw("power_now")),
         None => (
             number("charge_now"),
             number("charge_full"),
-            number("current_now"),
+            draw("current_now"),
         ),
     };
     let percent = number("capacity").or_else(|| Some(now? * 100 / full.filter(|&f| f > 0)?))?;
@@ -129,6 +137,40 @@ mod tests {
         assert_eq!(battery.state, State::Discharging);
         // 4533 mAh at 1236 mA.
         assert_eq!(battery.left, Some(Duration::from_secs(13_203)));
+    }
+
+    #[test]
+    fn discharge_time_uses_the_magnitude_of_the_current() {
+        let power_supply = TestDir::new();
+        for (folder, current) in [("BAT0", "-1200000"), ("BAT1", "1200000"), ("BAT2", "0")] {
+            supply(
+                &power_supply,
+                folder,
+                &[
+                    ("type", "Battery"),
+                    ("status", "Discharging"),
+                    ("capacity", "60"),
+                    ("charge_now", "2400000"),
+                    ("current_now", current),
+                ],
+            );
+        }
+        supply(
+            &power_supply,
+            "BAT3",
+            &[
+                ("type", "Battery"),
+                ("status", "Discharging"),
+                ("capacity", "60"),
+                ("energy_now", "12000000"),
+                ("power_now", "-6000000"),
+            ],
+        );
+        let batteries = read_all(power_supply.path());
+        assert_eq!(batteries[0].left, Some(Duration::from_secs(7200)));
+        assert_eq!(batteries[1].left, batteries[0].left);
+        assert_eq!(batteries[2].left, None);
+        assert_eq!(batteries[3].left, batteries[0].left);
     }
 
     #[test]
